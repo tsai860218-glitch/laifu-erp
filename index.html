@@ -428,6 +428,15 @@ table.mini-tbl tfoot td{font-weight:700;background:var(--bg-2);border-top:1px so
   background:#FEF3C7;color:#92400E;border-bottom:1px solid #FDE68A;
   padding:7px 12px;font-size:11.5px;font-weight:600;display:flex;gap:6px;align-items:center;
 }
+/* 出貨單勾「不開發票」：整張單換橘色底，一眼看出這張不開發票、不計稅 */
+.card.dv-noinv{background:#fff;border-color:#FDBA74}
+.card.dv-noinv .card-h{background:#FFE8CC}
+.dv-noinv .tbl thead th{background:#FFE0B2;color:#9A3412}
+.dv-noinv .tbl tbody td{background:#fff}
+.total.dv-noinv{background:#fff;border-color:#FDBA74}
+.total.dv-noinv .tl.big b{color:#C2410C}
+.tbl tbody tr.row-noinv td{background:#FFEDD5}
+.tbl tbody tr.row-noinv:hover td{background:#FED7AA}
 .irow .idx{color:var(--text-3);font-family:var(--mono);font-size:13px;text-align:center}
 .irow .nm{min-width:0}
 .irow .nm .t{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -790,6 +799,17 @@ input.inp.po-hl-inp{color:#D0021B;font-weight:600}
 .dp-green .dp-sum-r{border-color:#6FAE86}
 .dp-green .dp-sl.total{background:#E3F3E9;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .dp-green .dp-sl.total b{color:#15803D}
+/* 不開發票：整張出貨單（PDF／列印）印淺橘底，跟畫面上的橘色一致 */
+.paper.dp-orange,.paper.dp-orange *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.paper.dp-orange{background:#fff}
+.dp-orange .dp-head{border-bottom-color:#C2410C}
+.dp-orange .dp-co{color:#C2410C}
+.dp-orange .dp-title{color:#C2410C}
+.dp-orange .dp-tbl th{background:#FFD9A8;border-color:#E09A5A;color:#9A3412}
+.dp-orange .dp-tbl tr.cmp td{background:#fff}
+.dp-orange .dp-sum-r{border-color:#E09A5A}
+.dp-orange .dp-sl.total{background:#FFD9A8}
+.dp-orange .dp-sl.total b{color:#C2410C}
 
 .dp-sign{display:flex;gap:2.5mm;margin-top:1.4mm}
 
@@ -3660,7 +3680,8 @@ function lineAmount(qty, price) { return round0((+qty || 0) * (+price || 0)); }
 
 function calcDoc(doc) {
   const subtotal = (doc.items || []).reduce((s, i) => s + lineAmount(i.qty, i.unit_price), 0);
-  const tax = round0(subtotal * (DB.settings.tax_rate || 0.05));
+  // 出貨單勾「不開發票」：不計稅額，小計＝總計（單價一律視為未稅金額）
+  const tax = doc.no_invoice ? 0 : round0(subtotal * (DB.settings.tax_rate || 0.05));
   return { subtotal, tax, total: subtotal + tax };
 }
 const calcQuote = calcDoc;
@@ -9213,6 +9234,7 @@ function docIsTaxIncl(doc) {
 //   這樣報價單、出貨單、列表、PDF 完全一致，不會出現「客戶談好含稅 4000、系統卻顯示 4001」。
 // ・一般（未稅＋稅分開）模式：沿用 calcDoc（未稅加總 → 稅 → 含稅）。
 function quoteTotals(q) {
+  if (q && q.no_invoice) return calcDoc(q);   // 不開發票：不走含稅換算，也不算稅
   if (docIsTaxIncl(q)) {
     const items = (q.items || []).filter(i => (i.name || '').trim());
     const rate = DB.settings.tax_rate || 0.05;
@@ -9650,7 +9672,7 @@ function deliveryTable(list, opts) {
       const prodTxt = !names.length ? '<span class="muted">—</span>'
         : names.length === 1 ? esc(names[0])
         : `${esc(names[0])} <span class="muted">等${names.length}項</span>`;
-      return `<tr onclick="go('delivery/${d.id}')">
+      return `<tr class="${d.no_invoice ? 'row-noinv' : ''}" onclick="go('delivery/${d.id}')">
         ${sel ? `<td onclick="event.stopPropagation()"><input type="checkbox" class="d-sel" ${dSelected.has(d.id) ? 'checked' : ''} onchange="toggleDSel('${d.id}', this.checked)"></td>` : ''}
         <td class="no nowrap">${its.length ? `<a href="javascript:void(0)" class="row-exp" onclick="event.stopPropagation();toggleRowDetail('dd_${d.id}',this)">▸</a> ` : ''}${esc(d.delivery_no)}${d._legacy ? ' <span class="bdg gray plain" style="height:16px;font-size:9px">舊格式</span>' : ''}</td>
         <td class="nowrap">${esc(d.customer_snapshot?.name || '—')}<div class="muted">${esc((d.customer_snapshot?.site_label ? '(' + d.customer_snapshot.site_label + ') ' : '') + (d.customer_snapshot?.contact_person || ''))}</div></td>
@@ -10229,9 +10251,12 @@ function viewDelivery(v) {
     </div>
     ${supDatalist()}`;
 
+  const applyNoInvTheme = () => v.querySelectorAll('.card').forEach(c => c.classList.toggle('dv-noinv', !!d.no_invoice));
+  applyNoInvTheme();
   v.querySelectorAll('[data-d]').forEach(el => el.addEventListener('change', () => {
     d[el.dataset.d] = el.type === 'checkbox' ? el.checked : (el.type === 'number' ? (+el.value || 0) : el.value);
     save();
+    if (el.dataset.d === 'no_invoice') { applyNoInvTheme(); drawDvItems(); drawDvTotals(); }
     if (el.dataset.d === 'shipping_method')
       document.getElementById('shipOther').classList.toggle('hide', el.value !== '其他');
     if (el.dataset.d === 'invoice_method')
@@ -10280,7 +10305,7 @@ function drawDvItems() {
       <th>品名 / 規格</th>
       <th style="width:60px">單位</th>
       <th class="r" style="width:78px">數量</th>
-      <th class="r" style="width:100px">單價</th>
+      <th class="r" style="width:100px">單價${d.no_invoice ? '(未稅)' : ''}</th>
       <th class="r" style="width:96px">小計</th>
       <th style="width:${stockColW}px">是否有庫</th>
       ${editable ? '<th style="width:30px"></th>' : ''}
@@ -10431,10 +10456,16 @@ function delDvAsmItem(id, aid) {
 function drawDvTotals() {
   const d = DE, t = quoteTotals(d);
   const tb = document.getElementById('dvTotal');
-  if (tb) tb.innerHTML = `
+  if (tb) {
+    tb.classList.toggle('dv-noinv', !!d.no_invoice);
+    tb.innerHTML = d.no_invoice ? `
+    <div class="tl"><span>小計</span><b>${money(t.subtotal)}</b></div>
+    <div class="tl big"><span>總計</span><b>${money(t.total)}</b></div>
+    <div class="hint" style="margin-top:6px;color:#C2410C">不開發票：不計稅額，單價為未稅金額</div>` : `
     <div class="tl"><span>未稅金額</span><b>${money(t.subtotal)}</b></div>
     <div class="tl"><span>稅額（${(DB.settings.tax_rate * 100).toFixed(0)}%）</span><b>${money(t.tax)}</b></div>
     <div class="tl big"><span>總計</span><b>${money(t.total)}</b></div>`;
+  }
 
   const box = document.getElementById('dvCost'); if (!box) return;
   if (!costOn) {
@@ -11310,8 +11341,8 @@ function dpBlankRowHtml(padPx) {
 // 總計/簽名區固定貼在紙張底部（不管表格內容多少都不會跟著表格漂移）
 function dpPageHtml(d, co, c, t, ship, rowsHtml, pageNum, totalPages, includeSummary, zoomClass) {
   // 出貨單顏色／版型只看發票聯數：2聯＝綠（含稅）；其餘（預設3聯）＝藍（未稅／稅額／總計）
-  const incTax = (+d.invoice_copies || 3) === 2;
-  return `<div class="paper a5${incTax ? ' dp-green' : ''}">
+  const incTax = !d.no_invoice && (+d.invoice_copies || 3) === 2;
+  return `<div class="paper a5${d.no_invoice ? ' dp-orange' : (incTax ? ' dp-green' : '')}">
     <div class="dp-head">
       <div class="dp-co-wrap">
         ${co.logo_url ? `<img class="dp-logo" src="${co.logo_url}" alt="">` : ''}
@@ -11340,7 +11371,7 @@ function dpPageHtml(d, co, c, t, ship, rowsHtml, pageNum, totalPages, includeSum
         <th style="width:7mm">項次</th>
         <th style="width:20mm">品牌</th>
         <th>項目</th>
-        <th style="width:16mm">單價${incTax ? '(含稅)' : ''}</th>
+        <th style="width:16mm">單價${d.no_invoice ? '(未稅)' : (incTax ? '(含稅)' : '')}</th>
         <th style="width:11mm">數量</th>
         <th style="width:18mm">小計${incTax ? '(含稅)' : ''}</th>
         <th style="width:24mm">是否有庫(V)</th>
@@ -11368,7 +11399,11 @@ function dpPageHtml(d, co, c, t, ship, rowsHtml, pageNum, totalPages, includeSum
           ${d.note ? `<div class="dp-kv"><span>備註</span><b class="${d.note_red ? 'dp-note-hl' : ''}">${esc(d.note).replace(/\n/g, '<br>')}</b></div>` : ''}
         </div>
         <div class="dp-sum-r">
-          ${incTax
+          ${d.no_invoice
+            ? `<div class="dp-sl"><span>小計</span><b>${money(t.subtotal)}</b></div>
+               <div class="dp-sl"><span>● 不開發票　○ 發票＿${d.invoice_copies || 3}＿聯</span><span></span></div>
+               <div class="dp-sl total"><span>總計</span><b>${money(t.total)}</b></div>`
+            : incTax
             ? `<div class="dp-sl"><span>${d.no_invoice ? '●' : '○'} 不開發票　${d.no_invoice ? '○' : '●'} 發票＿${d.invoice_copies || 3}＿聯</span><span></span></div>
                <div class="dp-sl total"><span>總計(含稅)</span><b>${money(t.total)}</b></div>`
             : `<div class="dp-sl"><span>未稅金額</span><b>${money(t.subtotal)}</b></div>
@@ -11509,7 +11544,7 @@ function deliveryPaper(d) {
   const t = quoteTotals(d);
   // 二聯式（或此單設定只顯示含稅）：先算好每一列的含稅小計（尾差補到最後一項），供列印用
   // 出貨單顏色／版型只看發票聯數：2聯＝綠（含稅）；其餘（預設3聯）＝藍（未稅／稅額／總計）
-  const taxInc = (+d.invoice_copies || 3) === 2;
+  const taxInc = !d.no_invoice && (+d.invoice_copies || 3) === 2;   // 不開發票：不做含稅換算
   _dpTax = { on: taxInc, incl: {} };
   if (taxInc) {
     const real = (d.items || []).filter(i => (i.name || '').trim() || +i.qty || +i.unit_price);
