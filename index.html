@@ -3580,6 +3580,78 @@ function addPayMethodPreset() {
   save(); render(); toast(`已加入預設付款方式：${name}`, 'ok');
 }
 
+// ── 配送方式選項：可自行新增／刪除（存 DB.settings.ship_methods，隨雲端同步、全公司共用）──
+// 沒有自訂清單時用內建的 SHIP_METHODS；'其他' 是特殊自填項，另外附加，不放進清單
+function shipMethodOptions() {
+  const list = (DB.settings && Array.isArray(DB.settings.ship_methods) && DB.settings.ship_methods.length)
+    ? DB.settings.ship_methods : SHIP_METHODS;
+  return list.filter(m => m && m !== '其他');
+}
+// 產生 <option>：目前值若不在清單裡（例如該選項後來被刪掉）仍會保留顯示，避免舊單據選項消失
+function shipSelectOptions(cur, withBlank) {
+  const list = shipMethodOptions().slice();
+  if (cur && cur !== '其他' && !list.includes(cur)) list.push(cur);
+  return (withBlank ? '<option value="">（沿用系統預設）</option>' : '') +
+    list.map(m => `<option value="${esc(m)}" ${m === cur ? 'selected' : ''}>${esc(m)}</option>`).join('');
+}
+// 出貨單詳情：把「其他」自填的內容存成配送方式下拉選項
+function addShipMethodPreset() {
+  const inp = document.querySelector('#shipOther [data-d="shipping_method_other"]');
+  const name = inp ? inp.value.trim() : '';
+  if (!name) return toast('請先在說明欄填配送方式', 'err');
+  const list = shipMethodOptions().slice();
+  if (!list.includes(name)) list.push(name);
+  DB.settings.ship_methods = list;
+  const d = (typeof DE !== 'undefined') ? DE : null;
+  if (d) { d.shipping_method = name; d.shipping_method_other = ''; }
+  save(); render(); toast(`已加入配送方式選項：${name}`, 'ok');
+}
+// 新增／刪除配送方式選項的管理視窗；onChange 在每次變動後呼叫（讓外面的下拉選單同步更新）
+function manageShipMethods(onChange) {
+  if (!canEdit()) return toast('目前是唯讀權限，沒辦法儲存修改', 'err');
+  openModal({
+    title: '配送方式選項',
+    body: `<div id="smList"></div>
+      <div style="display:flex;gap:6px;margin-top:12px">
+        <input class="inp" id="smNew" placeholder="輸入新的配送方式，例如：宅配、自取" style="flex:1;min-width:0">
+        <button class="btn primary" id="smAdd" style="white-space:nowrap">＋ 新增</button></div>
+      <div class="hint" style="margin-top:8px">刪除選項不會動到已開立的出貨單；客戶預設若用到被刪除的選項，會保留顯示。</div>`,
+    footer: `<button class="btn" data-reset>還原內建選項</button><button class="btn primary" data-no>完成</button>`,
+    onMount(el, close) {
+      const listEl = el.querySelector('#smList');
+      const commit = list => { DB.settings.ship_methods = list; saveNow(); draw(); if (onChange) onChange(); };
+      const draw = () => {
+        const list = shipMethodOptions();
+        listEl.innerHTML = list.length ? list.map((m, i) =>
+          `<div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border:1px solid var(--border,#e5e7eb);border-radius:8px;margin-bottom:6px">
+             <span>${esc(m)}</span><button class="btn sm danger" data-del="${i}">刪除</button></div>`).join('')
+          : '<div class="hint">目前沒有選項，請在下方新增。</div>';
+        listEl.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+          const l = shipMethodOptions().slice(); l.splice(+b.dataset.del, 1);
+          // 注意：全部刪光時會自動回到內建選項
+          commit(l);
+        });
+      };
+      const add = () => {
+        const inp = el.querySelector('#smNew'); const v = inp.value.trim();
+        if (!v) return toast('請輸入配送方式名稱', 'err');
+        if (v === '其他') return toast('「其他」是內建的自填選項，不需要另外新增', 'err');
+        const l = shipMethodOptions().slice();
+        if (l.includes(v)) return toast('已經有同名的選項', 'err');
+        l.push(v); inp.value = ''; commit(l); inp.focus();
+      };
+      el.querySelector('#smAdd').onclick = add;
+      el.querySelector('#smNew').addEventListener('keydown', e => {
+        if (e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter') { e.preventDefault(); add(); }
+      });
+      el.querySelector('[data-reset]').onclick = () => { delete DB.settings.ship_methods; saveNow(); draw(); if (onChange) onChange(); };
+      el.querySelector('[data-no]').onclick = close;
+      draw();
+    }
+  });
+}
+
 /* ===========================================================
    §6 金額計算
    =========================================================== */
@@ -9333,7 +9405,8 @@ function startDelivery(qid) {
         <input class="inp" type="date" data-f="delivery_date" value="${today()}"></div>
       <div class="field"><label>配送方式</label>
         <select class="inp" data-f="shipping_method" id="dvShip">
-          ${SHIP_METHODS.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('')}
+          ${shipSelectOptions((byId(DB.customers, q.customer_id) || {}).default_shipping_method || '貨到公司', false)}
+          <option value="其他">其他</option>
         </select>
         <div class="hint" id="dvShipHint">開立後狀態一律為「出貨中」，完成後再推進到「結案」。</div></div>
       <div class="field" id="dvShipOtherWrap" style="display:none"><label>其他配送方式說明</label>
@@ -9401,7 +9474,7 @@ function makeDelivery(q, co, o) {
         || [q.customer_snapshot && q.customer_snapshot.contact_person, q.customer_snapshot && q.customer_snapshot.phone].filter(Boolean).join('　')
         || ''),
     ship_address: (q.ship_to && q.ship_to.address) || (q.customer_snapshot && q.customer_snapshot.address) || '',
-    shipping_method: o.shipping_method || '貨到公司', shipping_method_other: o.shipping_method_other || '',
+    shipping_method: o.shipping_method || (cust && cust.default_shipping_method) || '貨到公司', shipping_method_other: o.shipping_method_other || '',
     invoice_method: (cust && cust.default_invoice_method) || '隨貨',
     payment_method: (cust && cust.default_payment_method) || '月結',
     invoice_note: (cust && cust.default_invoice_note) || '',
@@ -10078,7 +10151,8 @@ function viewDelivery(v) {
                 <datalist id="shipAddrList">${shipAddrOptions(d)}</datalist></div>
               <div class="field"><label>配送方式</label>
                 <select class="inp" data-d="shipping_method" ${editable ? '' : 'disabled'}>
-                  ${SHIP_METHODS.map(m => `<option ${m === d.shipping_method ? 'selected' : ''}>${m}</option>`).join('')}
+                  ${shipSelectOptions(d.shipping_method, false)}
+                  <option value="其他" ${d.shipping_method === '其他' ? 'selected' : ''}>其他</option>
                 </select></div>
               <div class="field"><label>發票方式</label>
                 <select class="inp" data-d="invoice_method" ${editable ? '' : 'disabled'}>
@@ -10100,7 +10174,10 @@ function viewDelivery(v) {
             </div>
             <div class="field ${d.shipping_method === '其他' ? '' : 'hide'}" id="shipOther">
               <label>配送方式說明</label>
-              <input class="inp" data-d="shipping_method_other" value="${esc(d.shipping_method_other || '')}" ${editable ? '' : 'disabled'}></div>
+              <div style="display:flex;gap:6px">
+                <input class="inp" data-d="shipping_method_other" value="${esc(d.shipping_method_other || '')}" placeholder="請說明配送方式" style="flex:1;min-width:0" ${editable ? '' : 'disabled'}>
+                ${editable ? `<button class="btn" style="white-space:nowrap" onclick="addShipMethodPreset()" title="把這個配送方式存成下拉選項">＋ 存為選項</button>` : ''}
+              </div></div>
             <div class="field ${d.invoice_method === '其他' ? '' : 'hide'}" id="invOther">
               <label>發票方式說明</label>
               <input class="inp" data-d="invoice_method_other" value="${esc(d.invoice_method_other || '')}" placeholder="請說明發票方式" ${editable ? '' : 'disabled'}></div>
@@ -11621,6 +11698,10 @@ function editCustomer(id, copyFrom) {
             ${payMethodOptions().map(mm => `<option ${mm === c.default_payment_method ? 'selected' : ''}>${esc(mm)}</option>`).join('')}
           </select></div>
       </div>
+      <div class="field"><label>預設配送方式</label>
+        <div style="display:flex;gap:6px">
+          <select class="inp" data-f="default_shipping_method" style="flex:1;min-width:0">${shipSelectOptions(c.default_shipping_method, true)}</select>
+          <button type="button" class="btn" id="custShipMgr" style="white-space:nowrap">＋ 新增／管理選項</button></div></div>
       <div class="field"><label>預設發票備註</label>
         <input class="inp" data-f="default_invoice_note" value="${esc(c.default_invoice_note || '')}" placeholder="開立出貨單時自動帶入發票備註（選填）"></div>
       <div class="grid g2">
@@ -11682,6 +11763,12 @@ function editCustomer(id, copyFrom) {
       if (copyBase) nameInp.select();   // 複製時直接選取名稱，打字就能覆蓋
       const cpBtn = el.querySelector('[data-copy]');
       if (cpBtn) cpBtn.onclick = () => { close(); copyCustomer(id); };
+      el.querySelector('#custShipMgr').onclick = () => manageShipMethods(() => {
+        const sel = el.querySelector('[data-f="default_shipping_method"]');
+        const cur = sel.value;
+        sel.innerHTML = shipSelectOptions(cur, true);
+        sel.value = cur;
+      });
       el.querySelector('[data-no]').onclick = close;
       el.querySelector('[data-ok]').onclick = () => {
         if (!canEdit()) return toast('目前是唯讀權限，沒辦法儲存修改', 'err');
