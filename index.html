@@ -9672,7 +9672,9 @@ function deliveryTable(list, opts) {
       const prodTxt = !names.length ? '<span class="muted">—</span>'
         : names.length === 1 ? esc(names[0])
         : `${esc(names[0])} <span class="muted">等${names.length}項</span>`;
-      return `<tr class="${d.no_invoice ? 'row-noinv' : ''}" onclick="go('delivery/${d.id}')">
+      const dco = byId(DB.companies, d.company_id) || byId(DB.companies, (byId(DB.quotes, d.quote_id) || {}).company_id);
+      const dcc = companyColor(dco);
+      return `<tr class="co-row ${d.no_invoice ? 'row-noinv' : ''}" style="border-left-color:${dcc}" onclick="go('delivery/${d.id}')">
         ${sel ? `<td onclick="event.stopPropagation()"><input type="checkbox" class="d-sel" ${dSelected.has(d.id) ? 'checked' : ''} onchange="toggleDSel('${d.id}', this.checked)"></td>` : ''}
         <td class="no nowrap">${its.length ? `<a href="javascript:void(0)" class="row-exp" onclick="event.stopPropagation();toggleRowDetail('dd_${d.id}',this)">▸</a> ` : ''}${esc(d.delivery_no)}${d._legacy ? ' <span class="bdg gray plain" style="height:16px;font-size:9px">舊格式</span>' : ''}</td>
         <td class="nowrap">${esc(d.customer_snapshot?.name || '—')}<div class="muted">${esc((d.customer_snapshot?.site_label ? '(' + d.customer_snapshot.site_label + ') ' : '') + (d.customer_snapshot?.contact_person || ''))}</div></td>
