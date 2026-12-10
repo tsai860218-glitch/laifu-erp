@@ -6591,12 +6591,13 @@ function tenderDeadlineInfo(t) {
 function warrantyBondInfo(t) {
   const has = t.wb_required === '是' || t.wb_paid || t.wb_amount || t.wb_invoice_date || t.wb_years || t.wb_deadline || t.wb_refunded;
   if (!has) return null;
-  // 保固到期日 = 開發票日 + 保固年限（年）；舊資料若只有手填到期日則沿用
+  // 保固到期日 = 開發票日 + 保固年限（年）− 1 天；舊資料若只有手填到期日則沿用
   let deadline = '';
   if (t.wb_invoice_date && (+t.wb_years > 0)) {
     const d = new Date(t.wb_invoice_date);
     if (!isNaN(d.getTime())) {
       d.setFullYear(d.getFullYear() + (+t.wb_years));
+      d.setDate(d.getDate() - 1);  // 滿 N 年＝到期日前一天（如 115/1/1 開票、一年 → 115/12/31）
       const p = n => String(n).padStart(2, '0');
       deadline = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
     }
@@ -7084,12 +7085,13 @@ function syncMachinesFromDelivery(dv) {
   });
   return added;
 }
-// 保固到期日 = 出貨日 + 保固年限（年）
+// 保固到期日 = 出貨日 + 保固年限（年）− 1 天
 function machineWarrantyEnd(m) {
   if (!m || !m.ship_date) return '';
   const d = new Date(m.ship_date);
   if (isNaN(d.getTime())) return '';
   d.setFullYear(d.getFullYear() + (+m.warranty_years || 0));
+  if ((+m.warranty_years || 0) > 0) d.setDate(d.getDate() - 1);  // 保固滿 N 年＝到期日前一天（115/1/1 保固一年 → 115/12/31）
   const p = n => String(n).padStart(2, '0');
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
 }
