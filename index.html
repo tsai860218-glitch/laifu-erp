@@ -4162,7 +4162,7 @@ function icon(name) { return ICONS[name] || ICONS.notfound; }
 // 共用的批次勾選：prefix 對應各頁面自己的 Set 變數（c=客戶／p=商品／u=業務／s=常用代理商）
 function getSelSet(prefix) {
   return { q: typeof qSelected !== 'undefined' && qSelected, d: typeof dSelected !== 'undefined' && dSelected,
-    c: cSelected, p: pSelected, u: uSelected, s: sSelected }[prefix];
+    c: cSelected, p: pSelected, u: uSelected, s: sSelected, mc: mcSelected }[prefix];
 }
 function toggleSel(prefix, id, checked) {
   const sel = getSelSet(prefix);
@@ -7039,6 +7039,7 @@ function viewTender(v) {
    廚餘機保固追蹤（每台一列；出貨單開立含廚餘機時自動建立）
    ============================================================ */
 let mcSort = { k: 'ship_date', dir: 'desc' };
+let mcSelected = new Set();
 let mcRun = null;
 
 // 找出所有「廚餘機」分類（名稱含「廚餘」）及其所有子分類 id
@@ -7051,6 +7052,9 @@ function foodWasteCatIdSet() {
 }
 // 出貨明細的某一品項是不是廚餘機：優先看商品分類，其次品名含「廚餘機」保險
 function isFoodWasteItem(item) {
+  // 商品資料勾了「不轉保固」（廚餘機配件／耗材等）→ 一律不轉入
+  const pr = item && item.product_id ? byId(DB.products, item.product_id) : null;
+  if (pr && pr.no_warranty) return false;
   const ids = foodWasteCatIdSet();
   if (item && item.product_id && ids.size) {
     const p = byId(DB.products, item.product_id);
@@ -7117,10 +7121,18 @@ function viewMachines(v) {
       <button class="btn" onclick="exportMachines()">⬇ 匯出 Excel</button>
       <button class="btn primary" onclick="editMachine(null)">＋ 新增</button>
     </div>
+    <div class="bulk-bar" id="mcBulkBar" style="display:none">
+      <span>已選取 <b id="mcSelCount">0</b> 筆</span>
+      <button class="btn sm" onclick="mcSelected.clear();mcRun&&mcRun(false)">取消選取</button>
+      <button class="btn sm danger" onclick="bulkDeleteMachines()">🗑 刪除已選取</button>
+    </div>
     <div class="card"><div class="card-b tight"><div class="tbl-wrap" id="mclist"></div><div id="mcPageBar"></div></div></div>`;
   const th = (k, label, cls) => `<th class="${cls || ''}" style="cursor:pointer;white-space:nowrap" onclick="mcSetSort('${k}')">${label}${mcSort.k === k ? (mcSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
+  mcSelected.clear();
   const run = (resetPage) => {
     const kw = document.getElementById('mcs').value.trim().toLowerCase();
+    // 已不存在的紀錄從選取中移除
+    [...mcSelected].forEach(id => { if (!byId(DB.machines, id)) mcSelected.delete(id); });
     let list = (DB.machines || []).filter(m => !kw ||
       ((m.customer_name || '') + (m.model || '') + (m.serial || '') + (m.delivery_no || '') + (m.mfg_year || '')).toLowerCase().includes(kw));
     const dir = mcSort.dir === 'asc' ? 1 : -1;
@@ -7136,6 +7148,9 @@ function viewMachines(v) {
     document.getElementById('mclist').innerHTML = !list.length
       ? `<div class="empty"><div class="e">${icon('delivery')}</div><h3>還沒有廚餘機保固紀錄</h3><p>開立含廚餘機的出貨單會自動帶進來，或點右上「＋ 新增」手動建立</p></div>`
       : `<table class="tbl"><thead><tr>
+          <th style="width:32px" onclick="event.stopPropagation()">
+            <input type="checkbox" ${page.length && page.every(m => mcSelected.has(m.id)) ? 'checked' : ''}
+              onclick="toggleSelAll('mc', this.checked, ${esc(JSON.stringify(page.map(m => m.id)))})"></th>
           ${th('customer_name', '客戶名稱')}${th('ship_date', '出貨日')}${th('model', '產品型號')}
           ${th('serial', '序號')}${th('mfg_year', '製造年份', 'c')}${th('warranty_end', '保固到期')}
           <th class="c">狀態</th><th>出貨單</th><th>備註</th></tr></thead><tbody>
@@ -7144,6 +7159,7 @@ function viewMachines(v) {
           const yr = (m.mfg_year !== '' && m.mfg_year != null) ? esc(String(m.mfg_year)) : '<span style="color:var(--red)">待補</span>';
           const dnCell = m.delivery_no ? esc(m.delivery_no) : '<span style="color:var(--text-3)">手動</span>';
           return `<tr onclick="editMachine('${m.id}')">
+            <td onclick="event.stopPropagation()"><input type="checkbox" ${mcSelected.has(m.id) ? 'checked' : ''} onchange="toggleSel('mc','${m.id}', this.checked)"></td>
             <td><b>${esc(m.customer_name || '—')}</b></td>
             <td style="white-space:nowrap;font-family:var(--mono)">${esc(m.ship_date || '—')}</td>
             <td>${esc(m.model || '—')}</td>
@@ -7157,11 +7173,23 @@ function viewMachines(v) {
         </tbody></table>`;
     document.getElementById('mcPageBar').innerHTML = list.length ? pageBarHtml('machines', info) : '';
     makeColumnsResizable('mclist', 'machines');
+    updateBulkBar('mc');
   };
   mcRun = run;
   registerPageRunner('machines', run);
   document.getElementById('mcs').addEventListener('input', () => run(true));
   run();
+}
+function bulkDeleteMachines() {
+  const ids = [...mcSelected];
+  if (!ids.length) return;
+  confirmBox('批次刪除廚餘機保固紀錄',
+    `將<b>永久刪除</b>選取的 ${ids.length} 筆保固紀錄，不可復原。<br>出貨單本身不會被動到，已刪除的紀錄也不會因此自動重新建立。<br><br>確定要刪除嗎？`, () => {
+      DB.machines = DB.machines.filter(m => !ids.includes(m.id));
+      mcSelected.clear();
+      save(); (mcRun ? mcRun(false) : render());
+      toast(`已刪除 ${ids.length} 筆保固紀錄`, 'ok');
+    }, true);
 }
 function mcSetSort(k) {
   if (mcSort.k === k) mcSort.dir = mcSort.dir === 'asc' ? 'desc' : 'asc';
@@ -13553,6 +13581,8 @@ function editProduct(id, seed, onSaved) {
           <input type="checkbox" data-f="is_favorite" ${p.is_favorite ? 'checked' : ''} style="display:none">★ 常用商品</label>
         <label class="chip ${p.has_bom ? 'on' : ''}" style="cursor:pointer" id="bomChip">
           <input type="checkbox" data-f="has_bom" ${p.has_bom ? 'checked' : ''} style="display:none">◈ 組合商品（BOM）</label>
+        <label class="chip ${p.no_warranty ? 'on' : ''}" style="cursor:pointer" title="廚餘機配件、耗材等勾選後，開立出貨單時不會自動轉入廚餘機保固追蹤">
+          <input type="checkbox" data-f="no_warranty" ${p.no_warranty ? 'checked' : ''} style="display:none">🚫 不轉保固</label>
       </div>
       <div id="bomEditor" class="${p.has_bom ? '' : 'hide'}">
         <div class="banner info" style="margin-bottom:10px"><span class="bi">ℹ</span><div>
