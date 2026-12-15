@@ -756,6 +756,13 @@ input.inp.po-hl-inp{color:#D0021B;font-weight:600}
 .dp-tbl.z-100{zoom:1}
 .dp-tbl.z-88{zoom:.88}
 .dp-tbl.z-78{zoom:.78}
+.dp-tbl.z-70{zoom:.70}
+.dp-tbl.z-62{zoom:.62}
+.dp-tbl.z-55{zoom:.55}
+.dp-tbl.z-48{zoom:.48}
+.dp-tbl.z-42{zoom:.42}
+.dp-tbl.z-36{zoom:.36}
+.dp-tbl.z-30{zoom:.30}
 .dp-tbl th{background:#E8EDF7;border:.4pt solid #7A8AA5;padding:1mm .8mm;
   font-size:6.5pt;font-weight:700;color:#1E3A8A;text-align:center}
 .dp-tbl td{border:.4pt solid #BBB;padding:.9mm .8mm;line-height:1.3;vertical-align:top;word-break:break-word}
@@ -814,7 +821,8 @@ input.inp.po-hl-inp{color:#D0021B;font-weight:600}
 .dp-sign{display:flex;gap:2.5mm;margin-top:1.4mm}
 
 /* 總計/簽名區固定貼在紙張底部，不管表格內容多少都不會跟著漂移 */
-.dp-bottom{position:absolute;left:9mm;right:9mm;bottom:7mm}
+/* 固定高度（至少 30mm）：資訊框頂端位置固定，簽名列釘在最底；備註特別長時才會自然撐高 */
+.dp-bottom{position:absolute;left:9mm;right:9mm;bottom:7mm;min-height:30mm;display:flex;flex-direction:column;justify-content:space-between}
 /* 急件紅字戳記：落在「出貨資訊框」內側右上角（灰色框內） */
 .dp-urgent{
   position:absolute;top:1.4mm;right:1.6mm;
@@ -11464,7 +11472,8 @@ function dpPageHtml(d, co, c, t, ship, rowsHtml, pageNum, totalPages, includeSum
 // 保證：不管品名多長、BOM 多少項、組裝備註多長，都不會超出 A5 紙張範圍
 // 依商品筆數動態選字級：由大到小依序嘗試，量出「這個字級下，所有商品能不能剛好塞進單頁」，
 // 選第一個塞得下的（最大的那個）；如果最小字級都塞不下，才退回原本的多頁分頁邏輯。
-const DP_ZOOM_TIERS = ['z-130', 'z-115', 'z-100', 'z-88', 'z-78'];
+// 品項再多也盡量縮到單頁：一路縮到 30%；連 30% 都塞不下（極端多品項）才退回多頁
+const DP_ZOOM_TIERS = ['z-130', 'z-115', 'z-100', 'z-88', 'z-78', 'z-70', 'z-62', 'z-55', 'z-48', 'z-42', 'z-36', 'z-30'];
 
 function paginateDeliveryItemsMeasured(d, co, c, t, ship) {
   const items = d.items || [];
