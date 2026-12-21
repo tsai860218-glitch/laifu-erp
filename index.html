@@ -7686,7 +7686,7 @@ function viewQuotes(v) {
       <input class="inp" type="date" id="qd2" style="width:150px" value="${esc(f.d2 || '')}">
       <button class="btn" onclick="clearListFilter('quotes')">清除</button>
       ${columnsButton('qlist')}
-      <button class="btn" onclick="exportQuotesExcel()">⬇ 匯出 Excel</button>
+      <button class="btn" onclick="exportQuotesExcel()" title="匯出目前篩選條件下的全部報價單">⬇ 匯出全部 Excel</button>
       <button class="btn" onclick="document.getElementById('qImpFile').click()">⬆ 匯入 Excel</button>
       <a href="javascript:void(0)" onclick="downloadQuoteImportTemplate()" style="font-size:12px;color:var(--text-3);white-space:nowrap">下載範本</a>
       <input type="file" id="qImpFile" accept=".xlsx,.xls" class="hide">
@@ -7695,6 +7695,7 @@ function viewQuotes(v) {
     <div class="bulk-bar" id="qBulkBar" style="display:none">
       <span>已選取 <b id="qSelCount">0</b> 筆</span>
       <button class="btn sm" onclick="qSelected.clear();document.getElementById('qs').dispatchEvent(new Event('input'))">取消選取</button>
+      <button class="btn sm" onclick="exportQuotesExcel(true)">⬇ 匯出已選取 Excel</button>
       <button class="btn sm danger" onclick="bulkDeleteQuotes()">🗑 刪除已選取</button>
     </div>
     <div class="card"><div class="card-b tight"><div class="tbl-wrap" id="qlist"></div><div id="qPageBar"></div></div></div>`;
@@ -7882,9 +7883,10 @@ async function importQuotesExcel(file) {
   });
 }
 
-function exportQuotesExcel() {
-  const list = qFilteredList;
-  if (!list.length) return toast('目前沒有資料可以匯出', 'err');
+// onlySelected=true：只匯出勾選的；否則匯出目前篩選結果的全部
+function exportQuotesExcel(onlySelected) {
+  const list = onlySelected ? qFilteredList.filter(q => qSelected.has(q.id)) : qFilteredList;
+  if (!list.length) return toast(onlySelected ? '請先勾選要匯出的報價單' : '目前沒有資料可以匯出', 'err');
   const rows = [];
   list.forEach(q => {
     const t = quoteTotals(q);
@@ -7918,7 +7920,7 @@ function exportQuotesExcel() {
     if (!items.length) rows.push(mk(null, 0));
     else items.forEach((i, idx) => rows.push(mk(i, idx)));
   });
-  exportExcelRows(rows, '報價單明細', `報價單明細_${today()}.xlsx`);
+  exportExcelRows(rows, '報價單明細', `報價單明細${onlySelected ? '_已選取' + list.length + '筆' : ''}_${today()}.xlsx`);
 }
 
 function bulkDeleteQuotes() {
@@ -9765,10 +9767,14 @@ function viewDeliveries(v) {
   const nowY = today().slice(0, 4);        // YYYY
   v.innerHTML = `
     <div class="toolbar">
-      <div class="grow"><input class="inp" id="ds" placeholder="搜尋出貨單號 / 報價單號 / 客戶 / 品名 / 料號（可空格分隔多關鍵字）…" value="${esc(f.kw || '')}"></div>
+      <div class="grow"><input class="inp" id="ds" placeholder="搜尋出貨單號 / 報價單號 / 客戶 / 品名 / 料號 / 發票號碼 / 客戶PO（可空格分隔多關鍵字）…" value="${esc(f.kw || '')}"></div>
       <select class="inp" id="dstatus" style="width:130px">
         <option value="">全部狀態</option>
         ${Object.keys(DS).map(k => `<option value="${k}" ${f.status === k ? 'selected' : ''}>${DS[k].label}</option>`).join('')}
+      </select>
+      <select class="inp" id="dco" style="width:120px">
+        <option value="">全部公司</option>
+        ${DB.companies.map(c => `<option value="${c.id}" ${f.co === c.id ? 'selected' : ''}>${esc(c.badge || c.code)}</option>`).join('')}
       </select>
       <select class="inp" id="ddept" style="width:120px">
         ${deptFilterOptions(f.dept || '')}
@@ -9779,7 +9785,7 @@ function viewDeliveries(v) {
       <button class="btn" onclick="clearListFilter('deliveries')">清除</button>
       ${columnsButton('dlist')}
       <button class="btn" onclick="openDeliveryTrash()" title="撈回誤刪的出貨單">🗑 垃圾桶${deliveryTrashCount() ? '（' + deliveryTrashCount() + '）' : ''}</button>
-      <button class="btn" onclick="exportDeliveriesExcel()">⬇ 匯出 Excel</button>
+      <button class="btn" onclick="exportDeliveriesExcel()" title="匯出目前篩選條件下的全部出貨單">⬇ 匯出全部 Excel</button>
       <button class="btn" onclick="document.getElementById('dImpFile').click()">⬆ 匯入 Excel</button>
       <a href="javascript:void(0)" onclick="downloadDeliveryImportTemplate()" style="font-size:12px;color:var(--text-3);white-space:nowrap">下載範本</a>
       <input type="file" id="dImpFile" accept=".xlsx,.xls" class="hide">
@@ -9799,11 +9805,18 @@ function viewDeliveries(v) {
           <span class="muted">至</span>
           <input class="inp" type="date" id="dd2" style="width:150px">` : ''}
       </div>
+      <div class="period-input" style="margin-left:auto">
+        <span class="muted">發票日期</span>
+        <input class="inp" type="date" id="dinv1" value="${esc(f.inv1 || '')}" style="width:150px">
+        <span class="muted">至</span>
+        <input class="inp" type="date" id="dinv2" value="${esc(f.inv2 || '')}" style="width:150px">
+      </div>
     </div>
     <div class="dsum-bar" id="dSumBar"></div>
     <div class="bulk-bar" id="dBulkBar" style="display:none">
       <span>已選取 <b id="dSelCount">0</b> 筆</span>
       <button class="btn sm" onclick="dSelected.clear();document.getElementById('ds').dispatchEvent(new Event('input'))">取消選取</button>
+      <button class="btn sm" onclick="exportDeliveriesExcel(true)">⬇ 匯出已選取 Excel</button>
       <button class="btn sm danger" onclick="bulkDeleteDeliveries()">🗑 刪除已選取</button>
     </div>
     <div class="card"><div class="card-b tight"><div class="tbl-wrap" id="dlist"></div><div id="dPageBar"></div></div></div>`;
@@ -9836,23 +9849,32 @@ function viewDeliveries(v) {
     const st = document.getElementById('dstatus').value;
     const dept = document.getElementById('ddept').value;
     const sa = document.getElementById('dsales').value;
+    const co = document.getElementById('dco').value;
+    const inv1 = document.getElementById('dinv1').value;
+    const inv2 = document.getElementById('dinv2').value;
     const { d1, d2 } = periodBounds();
     // 把篩選條件寫回 route.q，避免雲端同步觸發整頁重繪時，工具列在幾秒後跳回預設值
     // （日期區間由上方「每月/每年/自訂」分頁決定，不寫進 f）
-    f.kw = kwRaw; f.status = st; f.dept = dept; f.sales = sa;
+    f.kw = kwRaw; f.status = st; f.dept = dept; f.sales = sa; f.co = co; f.inv1 = inv1; f.inv2 = inv2;
     let list = DB.deliveries.filter(d => !d.deleted_at);
     // 多關鍵字：以空白分隔，每個關鍵字都要命中（可跨欄位），例如「客戶名 商品名」
     const terms = kw.split(/\s+/).filter(Boolean);
     if (terms.length) list = list.filter(d => {
       const hay = ((d.delivery_no || '') + ' ' + (d.quote_no || '') + ' ' +
+        (d.invoice_no || '') + ' ' + (d.customer_po || '') + ' ' +
         (d.customer_snapshot?.name || '') + ' ' +
         (d.items || []).map(itemSearchText).join(' ')
       ).toLowerCase();
       return terms.every(t => hay.includes(t));
     });
     if (st) list = list.filter(d => d.status === st);
+    // 公司：出貨單沒有 company_id 的舊資料，改看來源報價單的公司
+    if (co) list = list.filter(d => (d.company_id || (byId(DB.quotes, d.quote_id) || {}).company_id) === co);
     if (dept) list = list.filter(d => userDeptId(d.sales_user_id) === dept);
     if (sa) list = list.filter(d => d.sales_user_id === sa);
+    // 發票日期：有選才篩，沒開發票日期的會被排除
+    if (inv1) list = list.filter(d => d.invoice_date && d.invoice_date >= inv1);
+    if (inv2) list = list.filter(d => d.invoice_date && d.invoice_date <= inv2);
     if (d1) list = list.filter(d => d.delivery_date >= d1);
     if (d2) list = list.filter(d => d.delivery_date <= d2);
 
@@ -9869,7 +9891,7 @@ function viewDeliveries(v) {
     drawDSumBar(list); // 統計列用完整篩選結果，不是只算當前頁
   };
   registerPageRunner('deliveries', run);
-  ['ds', 'dstatus', 'dsales'].forEach(id => document.getElementById(id).addEventListener('input', () => run(true)));
+  ['ds', 'dstatus', 'dsales', 'dco', 'dinv1', 'dinv2'].forEach(id => document.getElementById(id).addEventListener('input', () => run(true)));
   // 部門改變：先把「業務」下拉換成該部門的業務（原選的業務若不在新部門就清掉），再重新篩選
   document.getElementById('ddept').addEventListener('change', () => {
     rebindSalesByDept('ddept', 'dsales');
@@ -9979,9 +10001,10 @@ async function importDeliveriesExcel(file) {
   });
 }
 
-function exportDeliveriesExcel() {
-  const list = dFilteredList;
-  if (!list.length) return toast('目前沒有資料可以匯出', 'err');
+// onlySelected=true：只匯出勾選的；否則匯出目前篩選結果的全部
+function exportDeliveriesExcel(onlySelected) {
+  const list = onlySelected ? dFilteredList.filter(d => dSelected.has(d.id)) : dFilteredList;
+  if (!list.length) return toast(onlySelected ? '請先勾選要匯出的出貨單' : '目前沒有資料可以匯出', 'err');
   const rows = [];
   list.forEach(d => {
     const t = quoteTotals(d);
@@ -10035,7 +10058,7 @@ function exportDeliveriesExcel() {
     if (!items.length) rows.push(mk(null, 0));
     else items.forEach((i, idx) => rows.push(mk(i, idx)));
   });
-  exportExcelRows(rows, '出貨單明細', `出貨單明細_${today()}.xlsx`);
+  exportExcelRows(rows, '出貨單明細', `出貨單明細${onlySelected ? '_已選取' + list.length + '筆' : ''}_${today()}.xlsx`);
 }
 
 function bulkDeleteDeliveries() {
