@@ -4843,13 +4843,13 @@ function rentalStatus(r) {
   if (days <= 90) return { k: 'expiring', label: '即將到期', cls: 'orange' };  // 到期前 3 個月內提醒
   return { k: 'active', label: '生效中', cls: 'green' };
 }
-// 使用費：各類別 max(0, 本月用量 − 每月贈送) × 單張計費，掃描另計
+// 使用費：各類別 本月用量 × 單張計費（不扣每月贈送張數），掃描/傳真另計
 function rentalUsageFee(r, use) {
   use = use || {};
-  const seg = (u, free, price) => Math.max(0, (+u || 0) - (+free || 0)) * (+price || 0);
+  const seg = (u, price) => (+u || 0) * (+price || 0);
   return Math.round(
-    seg(use.bw_a3, r.f_bw_a3, r.p_bw_a3) + seg(use.bw_a4, r.f_bw_a4, r.p_bw_a4) +
-    seg(use.c_a3, r.f_c_a3, r.p_c_a3)   + seg(use.c_a4, r.f_c_a4, r.p_c_a4) +
+    seg(use.bw_a3, r.p_bw_a3) + seg(use.bw_a4, r.p_bw_a4) +
+    seg(use.c_a3, r.p_c_a3)   + seg(use.c_a4, r.p_c_a4) +
     (+use.scan || 0) * (+r.p_scan || 0)
   );
 }
@@ -5202,6 +5202,7 @@ function editRentalMonth(id, ym) {
     .filter(c => !mono || !c[0].startsWith('c_'));
   const cur = rec.reading || {};
   openModal({
+    size: 'wide',
     title: `${ym.replace('-', '年')}月 抄表 — ${r.name}`,
     body: `
       <div class="banner" style="background:var(--primary-050);border:1px solid #C7D2FE;color:#3730A3;padding:9px 12px;border-radius:8px;font-size:12px;margin-bottom:12px">
@@ -5251,6 +5252,17 @@ function editRentalMonth(id, ym) {
       el.querySelectorAll('.rtr').forEach(i => i.oninput = () => recompute(true));
       el.querySelectorAll('.rtuse').forEach(i => i.oninput = () => recompute(false));
       el.querySelector('#rtOff').onchange = () => recompute(false);
+      // 開啟時：已有累計讀數、也找得到基準 → 用量以「讀數相減」為準。
+      // 修正舊版在找不到基準時把用量存成 0 的紀錄（讀數有填、總表卻是 0）；用量有變就一併重算小計與實收，記得按儲存
+      const rd0 = readReadings();
+      let stale = false;
+      if (rd0 && prevReading) cats.forEach(([k]) => {
+        if (rd0[k] != null && prevReading[k] != null) {
+          const d = Math.max(0, rd0[k] - prevReading[k]);
+          if ((+useEls[k].value || 0) !== d) { useEls[k].value = d; stale = true; }
+        }
+      });
+      if (stale) recompute(false);
       el.querySelector('[data-no]').onclick = close;
       el.querySelector('[data-ok]').onclick = () => {
         const reading = readReadings();
