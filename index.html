@@ -4828,7 +4828,7 @@ const RENTAL_BRAND_OPTS   = ['Fujifilm', 'Lexmark', 'HP', 'Ricoh', 'Brother', 'K
 const RENTAL_CTYPE_OPTS   = ['月租', '租機購碳'];
 
 let rtSortState = { key: 'idx', dir: 'asc' };
-let rtYear = 2026; // 明細頁目前檢視的年度
+let rtYear = new Date().getFullYear(); // 明細頁目前檢視的年度（預設今年）
 
 function rentalRent(r) {
   const v = (r.rent == null || r.rent === '') ? null : +r.rent;
@@ -5192,10 +5192,9 @@ function editRentalMonth(id, ym) {
   r.readings = r.readings || {};
   const rec = r.readings[ym] || { reading: null, use: {}, subtotal: null, offset: r.rent_offset, received: null };
   // 上月（同一年或跨年前一個月）的累計讀數，用來算本月用量
-  const [yy, mm] = ym.split('-').map(Number);
-  const prevYm = mm === 1 ? `${yy - 1}-12` : `${yy}-${String(mm - 1).padStart(2, '0')}`;
-  const prev = r.readings[prevYm];
-  const prevReading = (prev && prev.reading) || null;
+  const prevYm = Object.keys(r.readings).filter(k => k < ym && r.readings[k] && r.readings[k].reading).sort().pop();
+  const prevReading = prevYm ? r.readings[prevYm].reading : null;
+  const prevLabel = prevYm ? prevYm.replace('-', '年') + '月' : '';
   const nv = x => (x == null || x === '') ? '' : x;
   const mono = r.color === '黑白';
   // 黑白機種：單月抄表視窗只顯示黑白 A3/A4 與掃描，隱藏彩色欄
@@ -5206,15 +5205,15 @@ function editRentalMonth(id, ym) {
     title: `${ym.replace('-', '年')}月 抄表 — ${r.name}`,
     body: `
       <div class="banner" style="background:var(--primary-050);border:1px solid #C7D2FE;color:#3730A3;padding:9px 12px;border-radius:8px;font-size:12px;margin-bottom:12px">
-        ${prevReading ? '輸入本月累計讀數，系統自動算出本月用量與使用費。' :
-          '沒有上月讀數，可直接填「本月用量」（或先填累計讀數，之後月份就能自動相減）。'}
+        ${prevReading ? '輸入本月累計讀數，系統自動算出本月用量與使用費；「本月用量」也可以直接手動修改。' :
+          '找不到前面月份的累計讀數，請直接填「本月用量」（可一併填本月累計讀數，之後的月份就能自動相減）。'}
       </div>
       <div class="tbl-wrap"><table class="tbl" style="font-size:12px">
         <thead><tr><th></th>${cats.map(c => `<th class="r">${c[1]}</th>`).join('')}</tr></thead>
         <tbody>
-          <tr><td>上月累計讀數</td>${cats.map(c => `<td class="r muted">${prevReading && prevReading[c[0]] != null ? prevReading[c[0]] : '—'}</td>`).join('')}</tr>
+          <tr><td>${prevYm ? '上次累計讀數<div class="muted" style="font-size:10px">' + prevLabel + '</div>' : '上月累計讀數'}</td>${cats.map(c => `<td class="r muted">${prevReading && prevReading[c[0]] != null ? prevReading[c[0]] : '—'}</td>`).join('')}</tr>
           <tr><td>本月累計讀數</td>${cats.map(c => `<td class="r"><input class="inp rtr" data-r="${c[0]}" type="number" step="1" value="${nv(cur[c[0]])}"></td>`).join('')}</tr>
-          <tr style="background:var(--bg-2)"><td><b>本月用量</b></td>${cats.map(c => `<td class="r"><b class="rtuse" data-u="${c[0]}">${rec.use && rec.use[c[0]] != null ? rec.use[c[0]] : 0}</b></td>`).join('')}</tr>
+          <tr style="background:var(--bg-2)"><td><b>本月用量</b></td>${cats.map(c => `<td class="r"><input class="inp rtuse" data-u="${c[0]}" type="number" step="1" min="0" value="${rec.use && rec.use[c[0]] != null ? rec.use[c[0]] : 0}"></td>`).join('')}</tr>
         </tbody></table></div>
       <div class="grid g3" style="margin-top:12px;align-items:end">
         <div class="field"><label>使用小計（自動）</label><input class="inp" id="rtSub" type="number" value="${nv(rec.subtotal)}"></div>
@@ -5233,16 +5232,15 @@ function editRentalMonth(id, ym) {
         el.querySelectorAll('.rtr').forEach(i => { if (i.value !== '') { o[i.dataset.r] = +i.value; any = true; } });
         return any ? o : null;
       };
-      const recompute = () => {
+      // fromReading=true：改的是累計讀數 → 有基準就自動相減帶入用量；否則以用量欄現有的值為準（可手動改）
+      const recompute = (fromReading) => {
         const reading = readReadings();
-        const use = {};
-        cats.forEach(([k]) => {
+        if (fromReading) cats.forEach(([k]) => {
           if (reading && reading[k] != null && prevReading && prevReading[k] != null)
-            use[k] = Math.max(0, reading[k] - prevReading[k]);
-          else use[k] = (rec.use && rec.use[k] != null) ? rec.use[k] : 0;
+            useEls[k].value = Math.max(0, reading[k] - prevReading[k]);
         });
-        // 若填了讀數但沒上月基準，本月用量先等於讀數（首次建立基準時可自行調整用量欄）
-        cats.forEach(([k]) => { useEls[k].textContent = use[k]; });
+        const use = {};
+        cats.forEach(([k]) => { use[k] = +useEls[k].value || 0; });
         const sub = rentalUsageFee(r, use);
         el.querySelector('#rtSub').value = sub;
         const base = rentalRent(r).v || 0;
@@ -5250,17 +5248,14 @@ function editRentalMonth(id, ym) {
         el.querySelector('#rtRecv').value = off ? Math.max(base, sub) : base + sub;
         return use;
       };
-      el.querySelectorAll('.rtr').forEach(i => i.oninput = recompute);
-      el.querySelector('#rtOff').onchange = recompute;
+      el.querySelectorAll('.rtr').forEach(i => i.oninput = () => recompute(true));
+      el.querySelectorAll('.rtuse').forEach(i => i.oninput = () => recompute(false));
+      el.querySelector('#rtOff').onchange = () => recompute(false);
       el.querySelector('[data-no]').onclick = close;
       el.querySelector('[data-ok]').onclick = () => {
         const reading = readReadings();
         const use = {};
-        cats.forEach(([k]) => {
-          if (reading && reading[k] != null && prevReading && prevReading[k] != null)
-            use[k] = Math.max(0, reading[k] - prevReading[k]);
-          else use[k] = +useEls[k].textContent || 0;
-        });
+        cats.forEach(([k]) => { use[k] = +useEls[k].value || 0; });
         r.readings[ym] = {
           reading,
           use,
