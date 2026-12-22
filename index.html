@@ -986,6 +986,10 @@ body:not(.cost-on) .fi-meta .f-sup{display:none}
 
 /* 出貨明細：組裝備註（畫面端） */
 .dv-tbl .asm-note{color:#C2410C;border-color:#F5C89B}
+/* 組裝配件按鈕：有配件→醒目橘；0 項→安靜灰 */
+.bom-toggle.asm-has{background:transparent;border-color:transparent;color:#C2410C;font-weight:700}
+.bom-toggle.asm-has .asm-cnt{background:#EA580C;color:#fff;border-radius:10px;padding:0 7px;margin:0 2px;font-size:11px;line-height:17px;display:inline-block}
+.bom-toggle.asm-none{background:transparent;border-color:transparent;color:var(--text-3);font-weight:400}
 
 /* 已開發票欄位 */
 .inv-field{border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:var(--bg)}
@@ -9055,8 +9059,10 @@ function itemRow(it, n, editable, taxIncl, inclAmt) {
         ${itemMeta(it, editable)}
         ${hasBom ? `<button class="bom-toggle" onclick="toggleBom('${it.id}')">
           ${open ? '▾' : '▸'} 內部組成 ${it.components.filter(c => c.is_included !== false).length} 項${costOn ? '' : '（成本已隱藏）'}</button>` : ''}
-        ${!hasBom ? `<button class="bom-toggle" onclick="toggleAsm('${it.id}')">
-          ${asmOpen[it.id] ? '▾' : '▸'} 組裝配件 ${(it.assembly_items || []).length} 項（客戶看不到，只印出貨單）</button>` : ''}
+        ${!hasBom ? (() => { const n = (it.assembly_items || []).length, ar = asmOpen[it.id] ? '▾' : '▸';
+          return n
+            ? `<button class="bom-toggle asm-has" onclick="toggleAsm('${it.id}')">${ar} ⚠ 組裝配件 <span class="asm-cnt">${n} 項</span> 客戶看不到，只印出貨單</button>`
+            : `<button class="bom-toggle asm-none" onclick="toggleAsm('${it.id}')">${ar} 組裝配件 0 項（客戶看不到，只印出貨單）</button>`; })() : ''}
       </div>
     </div>
     <div class="qty"><div class="mfield"><label>數量</label>
@@ -10386,7 +10392,10 @@ function drawDvItems() {
              <input class="inp" style="height:24px;font-size:11px;margin-top:3px" data-di="${i.id}" data-k="spec" placeholder="規格" value="${esc(i.spec || '')}">`
           : `<b>${esc(i.brand ? i.brand + ' ' : '')}${esc(i.name)}</b>${i.spec ? `<div class="muted">${esc(i.spec)}</div>` : ''}`}
           ${hasBom ? `<button class="bom-toggle" onclick="toggleDvBom('${i.id}')">${open ? '▾' : '▸'} BOM 零件 ${i.components.length} 項（採購用）</button>` : ''}
-          ${!hasBom ? `<button class="bom-toggle asm-note" onclick="toggleDvAsm('${i.id}')">${dvAsmOpen[i.id] ? '▾' : '▸'} ⚠ 組裝配件 ${(i.assembly_items || []).length} 項</button>` : ''}</td>
+          ${!hasBom ? (() => { const n = (i.assembly_items || []).length, ar = dvAsmOpen[i.id] ? '▾' : '▸';
+            return n
+              ? `<button class="bom-toggle asm-has" onclick="toggleDvAsm('${i.id}')">${ar} ⚠ 組裝配件 <span class="asm-cnt">${n} 項</span></button>`
+              : `<button class="bom-toggle asm-none" onclick="toggleDvAsm('${i.id}')">${ar} 組裝配件 0 項</button>`; })() : ''}</td>
         <td>${editable ? `<input class="inp" style="height:28px" data-di="${i.id}" data-k="unit" value="${esc(i.unit || '')}">` : esc(i.unit || '')}</td>
         <td class="r">${editable
           ? `<input class="inp num" type="number" step="1" min="0" style="height:28px" data-di="${i.id}" data-k="qty" value="${i.qty}">`
