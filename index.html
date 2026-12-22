@@ -10422,8 +10422,8 @@ function drawDvItems() {
             <div style="font-size:11px;font-weight:700;color:var(--text-2);margin-bottom:6px">
               組裝配件（客戶看不到，只印在出貨單）</div>
             <table class="tbl" style="font-size:12px">
-              <thead><tr><th style="width:84px">料號</th><th>品名</th><th class="r" style="width:64px">數量</th>
-                <th class="r" style="width:72px" title="組裝配件不計價，出貨單上一律印 0">單價<span class="muted">(不計價)</span></th><th style="width:${stockColW}px">是否有庫</th>
+              <thead><tr><th style="width:84px">料號</th><th>品名</th><th class="r" style="width:96px">數量</th>
+                <th class="r" style="width:104px" title="組裝配件不計價，出貨單上一律印 0">單價<span class="muted">(不計價)</span></th><th style="width:${stockColW}px">是否有庫</th>
                 ${editable ? '<th style="width:30px"></th>' : ''}</tr></thead>
               <tbody>${(i.assembly_items || []).map(a => `<tr style="cursor:default">
                 <td>${editable
@@ -10433,10 +10433,10 @@ function drawDvItems() {
                   ? `<input class="inp" style="height:26px;font-size:11.5px" data-da="${i.id}|${a.id}" data-k="name" value="${esc(a.name || '')}">`
                   : esc(a.name || '')}</td>
                 <td class="r">${editable
-                  ? `<input class="inp num" type="number" step="1" min="0" style="height:26px" data-da="${i.id}|${a.id}" data-k="qty" value="${a.qty}">`
+                  ? `<input class="inp num" type="number" step="1" min="0" style="height:26px;width:100%;min-width:72px;padding:0 8px" data-da="${i.id}|${a.id}" data-k="qty" value="${a.qty}">`
                   : moneyD(a.qty)}</td>
                 <td class="r">${editable
-                  ? `<input class="inp num" type="number" step="0.01" min="0" style="height:26px" data-da="${i.id}|${a.id}" data-k="unit_price" value="${a.unit_price}" title="組裝配件不跟客戶另外收錢：這裡填的單價不會計入出貨金額，列印時一律是 0。要記成本請填右邊的「成本」欄。">`
+                  ? `<input class="inp num" type="number" step="0.01" min="0" style="height:26px;width:100%;min-width:80px;padding:0 8px" data-da="${i.id}|${a.id}" data-k="unit_price" value="${a.unit_price}" title="組裝配件不跟客戶另外收錢：這裡填的單價不會計入出貨金額，列印時一律是 0。要記成本請填右邊的「成本」欄。">`
                   : moneyD(a.unit_price)}</td>
                 <td>${stockCell(a, `data-da="${i.id}|${a.id}"`)}</td>
                 ${editable ? `<td><button class="btn sm ghost" onclick="delDvAsmItem('${i.id}','${a.id}')" style="color:var(--red)">×</button></td>` : ''}
