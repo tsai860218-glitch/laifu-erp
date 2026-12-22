@@ -5034,6 +5034,7 @@ function editRental(id) {
   const nv = x => (x == null || x === '') ? '' : x;
   openModal({
     title: id ? '編輯租賃合約' : '新增租賃合約',
+    size: 'wide',
     bodyClass: 'wide',
     body: `
       <div class="grid g3">
@@ -5109,12 +5110,12 @@ function editRental(id) {
       const exBox = el.querySelector('#rtExtra');
       const syncEx = () => exBox.querySelectorAll('[data-xi]').forEach(inp => { const m = ex[+inp.dataset.xi]; if (m) m[inp.dataset.xf] = inp.value; });
       const drawEx = () => {
-        exBox.innerHTML = ex.map((m, i) => `<div style="display:grid;grid-template-columns:1fr 1.2fr 1.2fr .9fr 1fr 30px;gap:6px;align-items:end;margin-bottom:6px">
-          <div class="field" style="margin:0"><label>名稱／樓層</label><input class="inp" data-xi="${i}" data-xf="label" value="${esc(m.label || '')}" placeholder="2 樓"></div>
-          <div class="field" style="margin:0"><label>機型</label><input class="inp" data-xi="${i}" data-xf="model" value="${esc(m.model || '')}"></div>
-          <div class="field" style="margin:0"><label>SN</label><input class="inp" data-xi="${i}" data-xf="sn" value="${esc(m.sn || '')}"></div>
-          <div class="field" style="margin:0"><label>月租</label><input class="inp" type="number" step="1" data-xi="${i}" data-xf="rent" value="${m.rent == null ? '' : esc(m.rent)}"></div>
-          <div class="field" style="margin:0"><label class="req">起算月份</label><input class="inp" type="month" data-xi="${i}" data-xf="start" value="${esc(m.start || '')}"></div>
+        exBox.innerHTML = ex.map((m, i) => `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:8px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px">
+          <div class="field" style="margin:0;flex:1 1 110px"><label>名稱／樓層</label><input class="inp" data-xi="${i}" data-xf="label" value="${esc(m.label || '')}" placeholder="2 樓"></div>
+          <div class="field" style="margin:0;flex:1 1 140px"><label>機型</label><input class="inp" data-xi="${i}" data-xf="model" value="${esc(m.model || '')}"></div>
+          <div class="field" style="margin:0;flex:1 1 150px"><label>SN</label><input class="inp" data-xi="${i}" data-xf="sn" value="${esc(m.sn || '')}"></div>
+          <div class="field" style="margin:0;flex:1 1 110px"><label>月租</label><input class="inp" type="number" step="1" data-xi="${i}" data-xf="rent" value="${m.rent == null ? '' : esc(m.rent)}"></div>
+          <div class="field" style="margin:0;flex:1 1 170px"><label class="req">起算月份</label><input class="inp" type="month" data-xi="${i}" data-xf="start" value="${esc(m.start || '')}"></div>
           <button class="btn sm ghost" type="button" data-xdel="${i}" style="color:var(--red);height:36px" aria-label="刪除這台">×</button></div>`).join('');
         exBox.querySelectorAll('[data-xdel]').forEach(b => b.onclick = () => { syncEx(); ex.splice(+b.dataset.xdel, 1); drawEx(); });
       };
