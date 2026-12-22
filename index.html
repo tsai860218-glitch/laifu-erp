@@ -4830,8 +4830,30 @@ const RENTAL_CTYPE_OPTS   = ['月租', '租機購碳'];
 let rtSortState = { key: 'idx', dir: 'asc' };
 let rtYear = new Date().getFullYear(); // 明細頁目前檢視的年度（預設今年）
 
-function rentalRent(r) {
-  const v = (r.rent == null || r.rent === '') ? null : +r.rent;
+// 多台機器（同一份合約）：r.rent/brand/model/sn 是第一台；r.extra_machines 是第二台起，各有月租與起算月份
+function rentalActiveMachines(r, ym) {
+  const main = { id: 'm1', label: r.m1_label || '', brand: r.brand, model: r.model, sn: r.sn, rent: r.rent };
+  const ex = (r.extra_machines || []).filter(m => !m.start || m.start <= ym);
+  return [main, ...ex];
+}
+// 某月有效機器的月租合計（全部沒填月租則回 null）
+function rentalRentFor(r, ym) {
+  let any = false, sum = 0;
+  rentalActiveMachines(r, ym).forEach(m => { if (m.rent != null && m.rent !== '') { any = true; sum += +m.rent || 0; } });
+  return any ? sum : null;
+}
+// 某月某台的累計讀數（舊資料沒有 mr：第一台＝原本的 reading）
+function recMachineReading(rec, mid) {
+  if (!rec) return null;
+  if (rec.mr) return (rec.mr[mid] && rec.mr[mid].reading) || null;
+  return mid === 'm1' ? (rec.reading || null) : null;
+}
+function rentalMachineLabel(r, m, idx) { return m.label || ('第 ' + (idx + 1) + ' 台'); }
+let rtExpand = {};
+function toggleRtExp(key) { rtExpand[key] = !rtExpand[key]; render(); }
+
+function rentalRent(r, ym) {
+  const v = rentalRentFor(r, ym || today().slice(0, 7));
   return { v, tax: r.rent_tax === 'in' ? 'in' : 'ex', label: r.rent_tax === 'in' ? '含稅' : '未稅' };
 }
 // 合約狀態：以「今天」為基準；到期前 120 天內視為即將到期
@@ -4872,7 +4894,7 @@ function exportRentalReport() {
   const rows = DB.rentals.map(r => {
     const rent = rentalRent(r), s = rentalStatus(r);
     const row = {
-      '序號': r.idx || '', '廠商名稱': r.name || '', '機台': rentalMachine(r), 'SN': r.sn || '',
+      '序號': r.idx || '', '廠商名稱': r.name || '', '機台': [rentalMachine(r), ...(r.extra_machines || []).map(m => [r.brand, m.model].filter(Boolean).join(' '))].join(' + '), 'SN': [r.sn || '', ...(r.extra_machines || []).map(m => m.sn || '')].filter(Boolean).join(' / '),
       '類別': r.color || '', '合約類別': r.ctype || '',
       '月租': rent.v == null ? '' : rent.v, '稅別': rent.v == null ? '' : rent.label,
       '抄表': r.meter || '', '結帳': r.billing || '',
@@ -4952,7 +4974,7 @@ function viewRentals(v) {
     let list = DB.rentals.filter(r => {
       if (color && r.color !== color) return false;
       if (st && rentalStatus(r).k !== st) return false;
-      if (kw) { const s = (r.name + ' ' + rentalMachine(r) + ' ' + (r.sn || '')).toLowerCase(); if (!s.includes(kw)) return false; }
+      if (kw) { const s = (r.name + ' ' + rentalMachine(r) + ' ' + (r.sn || '') + ' ' + (r.extra_machines || []).map(m => [m.label, m.model, m.sn].join(' ')).join(' ')).toLowerCase(); if (!s.includes(kw)) return false; }
       return true;
     });
     list = sortRows(list, rtSortState, rentalSortValue);
@@ -4975,7 +4997,7 @@ function viewRentals(v) {
         return `<tr onclick="go('rental/${r.id}')" style="cursor:pointer">
           <td class="nowrap" style="font-family:var(--mono);color:var(--text-2)">${esc(r.idx || '—')}</td>
           <td class="nowrap"><b>${esc(r.name)}</b></td>
-          <td class="nowrap">${esc(rentalMachine(r))}<div class="muted" style="font-family:var(--mono);font-size:11px">SN ${esc(r.sn || '—')}</div></td>
+          <td class="nowrap">${esc(rentalMachine(r))}${(r.extra_machines || []).length ? ` <span class="bdg blue plain" style="height:16px;font-size:9px">${1 + r.extra_machines.length} 台</span>` : ''}<div class="muted" style="font-family:var(--mono);font-size:11px">SN ${esc([r.sn || '—', ...(r.extra_machines || []).map(m => m.sn || '—')].join(' / '))}</div></td>
           <td>${colorTag}</td>
           <td class="nowrap">${esc(r.ctype || '—')}</td>
           <td class="r nowrap"><b>${rent.v == null ? '—' : '$' + money(rent.v)}</b>${taxTag}</td>
@@ -5025,6 +5047,11 @@ function editRental(id) {
         <div class="field"><label>SN 機身序號</label><input class="inp" data-f="sn" value="${esc(r.sn)}"></div>
       </div>
       <datalist id="rtBrandList">${RENTAL_BRAND_OPTS.map(b => `<option value="${esc(b)}">`).join('')}</datalist>
+      <div class="field" style="margin:2px 0 6px"><label style="color:var(--primary);font-weight:700">多台機器（同一份合約，選填）</label>
+        <div class="muted" style="font-size:11px">上面的品牌／機型／SN／月租是第一台。第二台起在這裡新增：各台月租依「起算月份」加總，贈送張數與單張計費仍是整份合約一組。</div></div>
+      <div class="field"><label>第一台名稱／樓層</label><input class="inp" data-f="m1_label" value="${esc(r.m1_label || '')}" placeholder="例如：1 樓" style="max-width:240px"></div>
+      <div id="rtExtra"></div>
+      <div style="margin-bottom:10px"><button class="btn sm ghost" type="button" data-addx>＋ 新增機器</button></div>
       <div class="grid g3">
         <div class="field"><label>合約類別</label><input class="inp" data-f="ctype" list="rtCtypeList" value="${esc(r.ctype)}"></div>
         <div class="field"><label>月租價格</label>
@@ -5077,6 +5104,22 @@ function editRental(id) {
         const syncMono = () => priceTbl.classList.toggle('mono', colorSel.value === '黑白');
         colorSel.onchange = syncMono; syncMono();
       }
+      // 第二台起的機器清單（本地副本，按儲存才寫回）
+      let ex = (r.extra_machines || []).map(m => Object.assign({}, m));
+      const exBox = el.querySelector('#rtExtra');
+      const syncEx = () => exBox.querySelectorAll('[data-xi]').forEach(inp => { const m = ex[+inp.dataset.xi]; if (m) m[inp.dataset.xf] = inp.value; });
+      const drawEx = () => {
+        exBox.innerHTML = ex.map((m, i) => `<div style="display:grid;grid-template-columns:1fr 1.2fr 1.2fr .9fr 1fr 30px;gap:6px;align-items:end;margin-bottom:6px">
+          <div class="field" style="margin:0"><label>名稱／樓層</label><input class="inp" data-xi="${i}" data-xf="label" value="${esc(m.label || '')}" placeholder="2 樓"></div>
+          <div class="field" style="margin:0"><label>機型</label><input class="inp" data-xi="${i}" data-xf="model" value="${esc(m.model || '')}"></div>
+          <div class="field" style="margin:0"><label>SN</label><input class="inp" data-xi="${i}" data-xf="sn" value="${esc(m.sn || '')}"></div>
+          <div class="field" style="margin:0"><label>月租</label><input class="inp" type="number" step="1" data-xi="${i}" data-xf="rent" value="${m.rent == null ? '' : esc(m.rent)}"></div>
+          <div class="field" style="margin:0"><label class="req">起算月份</label><input class="inp" type="month" data-xi="${i}" data-xf="start" value="${esc(m.start || '')}"></div>
+          <button class="btn sm ghost" type="button" data-xdel="${i}" style="color:var(--red);height:36px" aria-label="刪除這台">×</button></div>`).join('');
+        exBox.querySelectorAll('[data-xdel]').forEach(b => b.onclick = () => { syncEx(); ex.splice(+b.dataset.xdel, 1); drawEx(); });
+      };
+      drawEx();
+      el.querySelector('[data-addx]').onclick = () => { syncEx(); ex.push({ id: uid('mx'), label: '', model: '', sn: '', rent: r.rent == null ? '' : r.rent, start: '' }); drawEx(); };
       el.querySelector('[data-ok]').onclick = () => {
         const o = {};
         el.querySelectorAll('[data-f]').forEach(i => {
@@ -5085,6 +5128,11 @@ function editRental(id) {
           else o[i.dataset.f] = i.value.trim();
         });
         if (!o.name) return toast('請填廠商名稱', 'err');
+        syncEx();
+        const exs = ex.filter(m => [m.label, m.model, m.sn].some(x => String(x || '').trim()));
+        if (exs.some(m => !m.start)) return toast('新增的機器請填「起算月份」', 'err');
+        o.extra_machines = exs.map(m => ({ id: m.id, label: String(m.label || '').trim(), model: String(m.model || '').trim(), sn: String(m.sn || '').trim(),
+          rent: (m.rent === '' || m.rent == null) ? null : +m.rent, start: m.start }));
         if (id) { Object.assign(r, o); }
         else { DB.rentals.push(Object.assign({ id: uid('rt'), readings: {} }, o)); }
         save(); close(); render(); toast('已儲存', 'ok');
@@ -5140,6 +5188,8 @@ function viewRentalDetail(v) {
       <div class="rt-kvs" style="margin-top:14px">
         ${kv('合約類別', esc(r.ctype || '—'))}
         ${kv('月租', rent.v == null ? '—' : `$${money(rent.v)} <span class="bdg ${rent.tax === 'in' ? 'blue' : 'orange'} plain" style="height:16px;font-size:9px">${rent.label}</span>`)}
+        ${(r.extra_machines || []).length ? kv('機器', rentalActiveMachines(r, '9999-12').map((m, i) =>
+          `<span style="display:block;font-weight:600">${esc(rentalMachineLabel(r, m, i))}　${esc([m.model, m.sn ? 'SN ' + m.sn : ''].filter(Boolean).join(' · '))}　月租 ${m.rent == null || m.rent === '' ? '—' : '$' + money(+m.rent)}${m.start ? '　起 ' + esc(m.start.replace('-', '/')) : ''}</span>`).join('')) : ''}
         ${kv('影印折抵月租', r.rent_offset ? '是' : '否')}
         ${kv('合約起訖', `${rentalRoc(r.start)} ~ ${rentalRoc(r.end)}`)}
         ${kv('抄表 / 結帳', `${esc(r.meter || '—')} / ${esc(r.billing || '—')}`)}
@@ -5168,8 +5218,18 @@ function viewRentalDetail(v) {
           const rec = x.rec, u = (rec && rec.use) || {};
           const bw = (+u.bw_a3 || 0) + (+u.bw_a4 || 0), co = (+u.c_a3 || 0) + (+u.c_a4 || 0);
           const empty = !rec;
+          const mrIds = rec && rec.mr ? Object.keys(rec.mr) : [];
+          const multi = mrIds.length > 1, ekey = r.id + '|' + x.ym;
+          const subRows = (multi && rtExpand[ekey]) ? mrIds.map(mid => {
+            const ms2 = rentalActiveMachines(r, x.ym), mi = ms2.findIndex(m => m.id === mid);
+            const mu = (rec.mr[mid] && rec.mr[mid].use) || {};
+            const mbw = (+mu.bw_a3 || 0) + (+mu.bw_a4 || 0), mco = (+mu.c_a3 || 0) + (+mu.c_a4 || 0);
+            return `<tr style="cursor:default;background:var(--bg-2);font-size:12px"><td class="muted" style="padding-left:22px">└ ${esc(mi >= 0 ? rentalMachineLabel(r, ms2[mi], mi) : mid)}</td>
+              <td class="r">${mbw.toLocaleString()}</td>${mono ? '' : `<td class="r">${mco.toLocaleString()}</td>`}<td class="r">${(+mu.scan || 0).toLocaleString()}</td>
+              <td></td><td></td><td></td>${canEdit() ? '<td></td>' : ''}</tr>`;
+          }).join('') : '';
           return `<tr class="${empty ? '' : ''}" style="${empty ? 'color:var(--text-3)' : ''}">
-            <td><b>${x.m}月</b></td>
+            <td><b>${x.m}月</b>${multi ? ` <span class="bdg blue plain" style="height:16px;font-size:9px">${mrIds.length} 台</span> <a href="javascript:void(0)" style="font-size:11px" onclick="toggleRtExp('${ekey}')">${rtExpand[ekey] ? '收合 ▾' : '展開 ▸'}</a>` : ''}</td>
             <td class="r">${empty ? '—' : (bw || 0).toLocaleString()}</td>
             ${mono ? '' : `<td class="r">${empty ? '—' : (co || 0).toLocaleString()}</td>`}
             <td class="r">${empty ? '—' : (+u.scan || 0).toLocaleString()}</td>
@@ -5177,7 +5237,7 @@ function viewRentalDetail(v) {
             <td class="c">${rec && rec.offset ? '<span class="bdg green plain" style="height:16px;font-size:9px">折抵</span>' : '—'}</td>
             <td class="r"><b>${rec && rec.received != null ? '$' + money(rec.received) : '—'}</b></td>
             ${canEdit() ? `<td class="r"><button class="btn sm ghost" onclick="editRentalMonth('${r.id}','${x.ym}')">${empty ? '＋ 輸入' : '✎'}</button></td>` : ''}
-          </tr>`;
+          </tr>${subRows}`;
         }).join('')}</tbody>
         <tfoot><tr style="border-top:2px solid var(--line-2);font-weight:800">
           <td>${rtYear} 年度實收合計</td><td colspan="${mono ? '4' : '5'}"></td><td class="r">$${money(yearReceived)}</td>${canEdit() ? '<td></td>' : ''}
@@ -5192,6 +5252,7 @@ function editRentalMonth(id, ym) {
   if (!canEdit()) return toast('唯讀模式，無法編輯', 'err');
   const r = byId(DB.rentals, id); if (!r) return;
   r.readings = r.readings || {};
+  { const act = rentalActiveMachines(r, ym); if (act.length > 1) return editRentalMonthMulti(r, ym, act); }
   const rec = r.readings[ym] || { reading: null, use: {}, subtotal: null, offset: r.rent_offset, received: null };
   // 上月（同一年或跨年前一個月）的累計讀數，用來算本月用量
   const prevYm = Object.keys(r.readings).filter(k => k < ym && r.readings[k] && r.readings[k].reading).sort().pop();
@@ -5246,7 +5307,7 @@ function editRentalMonth(id, ym) {
         cats.forEach(([k]) => { use[k] = +useEls[k].value || 0; });
         const sub = rentalUsageFee(r, use);
         el.querySelector('#rtSub').value = sub;
-        const base = rentalRent(r).v || 0;
+        const base = rentalRentFor(r, ym) || 0;
         const off = el.querySelector('#rtOff').checked;
         el.querySelector('#rtRecv').value = off ? Math.max(base, sub) : base + sub;
         return use;
@@ -5273,6 +5334,123 @@ function editRentalMonth(id, ym) {
         r.readings[ym] = {
           reading,
           use,
+          subtotal: el.querySelector('#rtSub').value === '' ? null : +el.querySelector('#rtSub').value,
+          offset: el.querySelector('#rtOff').checked,
+          received: el.querySelector('#rtRecv').value === '' ? null : +el.querySelector('#rtRecv').value
+        };
+        save(); close(); render(); toast('已儲存', 'ok');
+      };
+      const clr = el.querySelector('[data-clr]');
+      if (clr) clr.onclick = () => { delete r.readings[ym]; save(); close(); render(); toast('已清除'); };
+    }
+  });
+}
+
+// 單月抄表（同一份合約有兩台以上機器）：各台分開輸入累計讀數，用量合計後再扣一份贈送、乘單張計費；月租各台加總
+function editRentalMonthMulti(r, ym, ms) {
+  r.readings = r.readings || {};
+  const rec = r.readings[ym] || { use: {}, subtotal: null, offset: r.rent_offset, received: null };
+  const mono = r.color === '黑白';
+  const cats = [['bw_a3', '黑白 A3'], ['bw_a4', '黑白 A4'], ['c_a3', '彩色 A3'], ['c_a4', '彩色 A4'], ['scan', '掃描/傳真']]
+    .filter(c => !mono || !c[0].startsWith('c_'));
+  const nv = x => (x == null || x === '') ? '' : x;
+  const base = {};
+  ms.forEach(m => {
+    const k = Object.keys(r.readings).filter(x => x < ym && recMachineReading(r.readings[x], m.id)).sort().pop();
+    base[m.id] = k ? { ym: k, rd: recMachineReading(r.readings[k], m.id) } : null;
+  });
+  const curRd = m => ((rec.mr ? (rec.mr[m.id] && rec.mr[m.id].reading) : (m.id === 'm1' ? rec.reading : null)) || {});
+  const curUse = m => ((rec.mr ? (rec.mr[m.id] && rec.mr[m.id].use) : (m.id === 'm1' ? rec.use : null)) || {});
+  const fr = { bw_a3: r.f_bw_a3, bw_a4: r.f_bw_a4, c_a3: r.f_c_a3, c_a4: r.f_c_a4 };
+  const pr = { bw_a3: r.p_bw_a3, bw_a4: r.p_bw_a4, c_a3: r.p_c_a3, c_a4: r.p_c_a4, scan: r.p_scan };
+  const rentTotal = rentalRentFor(r, ym) || 0;
+  const groups = ms.map((m, i) => {
+    const b = base[m.id], rd = curRd(m), us = curUse(m);
+    return `<tr style="background:var(--bg-2)"><td colspan="${cats.length + 1}"><b>${esc(rentalMachineLabel(r, m, i))}</b>
+        <span class="muted">${esc([m.model, m.sn ? 'SN ' + m.sn : ''].filter(Boolean).join(' · '))}</span></td></tr>
+      <tr><td>${b ? '上次累計讀數<div class="muted" style="font-size:10px">' + b.ym.replace('-', '年') + '月</div>' : '上次累計讀數'}</td>${cats.map(c => `<td class="r muted">${b && b.rd[c[0]] != null ? b.rd[c[0]] : '—'}</td>`).join('')}</tr>
+      <tr><td>本月累計讀數</td>${cats.map(c => `<td class="r"><input class="inp rtr" data-m="${m.id}" data-r="${c[0]}" type="number" step="1" value="${nv(rd[c[0]])}"></td>`).join('')}</tr>
+      <tr><td><b>本月用量</b></td>${cats.map(c => `<td class="r"><input class="inp rtuse" data-m="${m.id}" data-u="${c[0]}" type="number" step="1" min="0" value="${us[c[0]] != null ? us[c[0]] : 0}"></td>`).join('')}</tr>`;
+  }).join('');
+  openModal({
+    size: 'wide',
+    title: `${ym.replace('-', '年')}月 抄表 — ${r.name}（${ms.length} 台）`,
+    body: `
+      <div class="banner" style="background:var(--primary-050);border:1px solid #C7D2FE;color:#3730A3;padding:9px 12px;border-radius:8px;font-size:12px;margin-bottom:12px">
+        各台分開輸入累計讀數，用量自動與上次讀數相減（也可手動改用量）；贈送張數兩台合併一份，月租依各台月租加總。
+      </div>
+      <div class="tbl-wrap"><table class="tbl" style="font-size:12px">
+        <thead><tr><th></th>${cats.map(c => `<th class="r">${c[1]}</th>`).join('')}</tr></thead>
+        <tbody>${groups}
+          <tr style="border-top:2px solid var(--line-2)"><td><b>${ms.length} 台合計用量</b></td>${cats.map(c => `<td class="r"><b class="rttot" data-t="${c[0]}">0</b></td>`).join('')}</tr>
+          <tr><td class="muted">每月贈送（合併一份）</td>${cats.map(c => `<td class="r muted">${c[0] === 'scan' ? '—' : (+fr[c[0]] || 0)}</td>`).join('')}</tr>
+          <tr><td class="muted">單張計費</td>${cats.map(c => `<td class="r muted">${pr[c[0]] == null || pr[c[0]] === '' ? '—' : '$' + pr[c[0]]}</td>`).join('')}</tr>
+        </tbody></table></div>
+      <div class="muted" style="margin-top:10px;font-size:12px">月租合計：${ms.map(m => '$' + money(+m.rent || 0)).join(' + ')} = <b>$${money(rentTotal)}</b></div>
+      <div class="grid g3" style="margin-top:12px;align-items:end">
+        <div class="field"><label>使用小計（自動）</label><input class="inp" id="rtSub" type="number" value="${nv(rec.subtotal)}"></div>
+        <div class="field"><label>月租折抵</label>
+          <label style="display:flex;align-items:center;gap:8px;height:38px;font-weight:500">
+            <input type="checkbox" id="rtOff" ${rec.offset ? 'checked' : ''}> 使用費折抵月租</label></div>
+        <div class="field"><label>實收（可改）</label><input class="inp" id="rtRecv" type="number" value="${nv(rec.received)}"></div>
+      </div>`,
+    footer: `${r.readings[ym] ? '<button class="btn danger left" data-clr>清除本月</button>' : ''}
+             <button class="btn" data-no>取消</button><button class="btn primary" data-ok>儲存</button>`,
+    onMount(el, close) {
+      const useEl = {}, rdEl = {};
+      el.querySelectorAll('.rtuse').forEach(i => useEl[i.dataset.m + '|' + i.dataset.u] = i);
+      el.querySelectorAll('.rtr').forEach(i => rdEl[i.dataset.m + '|' + i.dataset.r] = i);
+      const combined = () => {
+        const t = {};
+        cats.forEach(([k]) => { t[k] = ms.reduce((sum, m) => sum + (+useEl[m.id + '|' + k].value || 0), 0); });
+        return t;
+      };
+      const showTotals = () => {
+        const t = combined();
+        cats.forEach(([k]) => { el.querySelector(`.rttot[data-t="${k}"]`).textContent = t[k]; });
+        return t;
+      };
+      // changed={m,c}：改的是某台某類的累計讀數 → 有基準就自動相減帶入該格用量
+      const recompute = (changed) => {
+        if (changed) {
+          const key = changed.m + '|' + changed.c, b = base[changed.m], rv = rdEl[key].value;
+          if (rv !== '' && b && b.rd[changed.c] != null) useEl[key].value = Math.max(0, +rv - b.rd[changed.c]);
+        }
+        const t = showTotals();
+        const sub = rentalUsageFee(r, t);
+        el.querySelector('#rtSub').value = sub;
+        const off = el.querySelector('#rtOff').checked;
+        el.querySelector('#rtRecv').value = off ? Math.max(rentTotal, sub) : rentTotal + sub;
+      };
+      el.querySelectorAll('.rtr').forEach(i => i.oninput = () => recompute({ m: i.dataset.m, c: i.dataset.r }));
+      el.querySelectorAll('.rtuse').forEach(i => i.oninput = () => recompute(null));
+      el.querySelector('#rtOff').onchange = () => recompute(null);
+      // 開啟時：有累計讀數又找得到基準 → 用量以讀數相減為準；用量有變或是新的一個月 → 重算小計與實收
+      let stale = false;
+      ms.forEach(m => cats.forEach(([k]) => {
+        const rv = rdEl[m.id + '|' + k].value, b = base[m.id];
+        if (rv !== '' && b && b.rd[k] != null) {
+          const d = Math.max(0, +rv - b.rd[k]);
+          if ((+useEl[m.id + '|' + k].value || 0) !== d) { useEl[m.id + '|' + k].value = d; stale = true; }
+        }
+      }));
+      if (stale || rec.subtotal == null) recompute(null); else showTotals();
+      el.querySelector('[data-no]').onclick = close;
+      el.querySelector('[data-ok]').onclick = () => {
+        const mr = {};
+        ms.forEach(m => {
+          const reading = {}, use = {}; let any = false;
+          cats.forEach(([k]) => {
+            const rv = rdEl[m.id + '|' + k].value;
+            if (rv !== '') { reading[k] = +rv; any = true; }
+            use[k] = +useEl[m.id + '|' + k].value || 0;
+          });
+          mr[m.id] = { reading: any ? reading : null, use };
+        });
+        r.readings[ym] = {
+          reading: mr.m1 ? mr.m1.reading : null,
+          use: combined(),
+          mr,
           subtotal: el.querySelector('#rtSub').value === '' ? null : +el.querySelector('#rtSub').value,
           offset: el.querySelector('#rtOff').checked,
           received: el.querySelector('#rtRecv').value === '' ? null : +el.querySelector('#rtRecv').value
